@@ -1,0 +1,3 @@
+Vendored from https://github.com/simonlc/tetr.js (MIT).
+The playable copy lives in src/idleblocks/web/ with patches for endless
+mode, DAS/ARR defaults, and the Idleblocks pause bridge.

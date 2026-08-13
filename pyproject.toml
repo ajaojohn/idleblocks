@@ -1,0 +1,39 @@
+[project]
+name = "idleblocks"
+version = "0.1.0"
+description = "Idleblocks overlay while waiting on coding agents"
+readme = "README.md"
+authors = [
+    { name = "ajaojohn", email = "johnajao14@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "pywebview==6.2.1",
+    "tomli-w==1.2.0",
+]
+
+[project.scripts]
+idleblocks = "idleblocks.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+    "ruff==0.16.2",
+    "ty==0.0.71",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--import-mode=importlib"
+
+[build-system]
+requires = ["uv_build>=0.10.0,<0.11.0"]
+build-backend = "uv_build"
