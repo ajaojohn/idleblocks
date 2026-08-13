@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -77,10 +78,16 @@ def load_config(path: Path) -> Config:
 
 
 def save_config(path: Path, config: Config) -> None:
-    """Write config.toml, creating parent directories as needed."""
+    """Atomically write config.toml."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as handle:
+    tmp = path.with_name(f".{path.name}.tmp")
+    with tmp.open("wb") as handle:
         tomli_w.dump(config.to_toml(), handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if path.exists():
+        tmp.chmod(path.stat().st_mode)
+    os.replace(tmp, path)
 
 
 def _optional_int(value: Any) -> int | None:

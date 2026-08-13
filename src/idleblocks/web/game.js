@@ -269,10 +269,10 @@ var binds = {
   moveRight: 39,
   moveDown: 40,
   hardDrop: 32,
-  holdPiece: 67,
-  rotRight: 88,
+  holdPiece: 16,
+  rotRight: 38,
   rotLeft: 90,
-  rot180: 16,
+  rot180: 65,
   retry: 82,
 };
 var flags = {
@@ -396,7 +396,7 @@ function init(gt) {
   lastPos = 'reset';
   stack.new(10, 22);
   hold.piece = void 0;
-  if (settings.Gravity === 0) gravity = gravityUnit * 4;
+  if (settings.Gravity === 0) gravity = gravityUnit * 8;
   startTime = Date.now();
 
   preview.init();
@@ -436,9 +436,7 @@ function init(gt) {
     stack.draw();
   }
 
-  if (gametype !== 4) {
-    menu();
-  }
+  menu();
 
   // Only start a loop if one is not running already.
   if (gametype === 4) {
@@ -493,7 +491,9 @@ function pause() {
     paused = true;
     startPauseTime = Date.now();
     msg.innerHTML = 'Paused';
-    menu(4);
+    if (gametype !== 4) {
+      menu(4);
+    }
   }
 }
 
@@ -741,8 +741,10 @@ addEventListener(
         return;
       }
       if (paused) {
+        if (window.__idleblocks) window.__idleblocks.userPaused = false;
         unpause();
       } else {
+        if (window.__idleblocks) window.__idleblocks.userPaused = true;
         pause();
       }
     }
@@ -925,6 +927,9 @@ function gameLoop() {
     /**
      * Fade to grey animation played when player loses.
      */
+    if (paused) {
+      return;
+    }
     if (toGreyRow === 21) clear(activeCtx);
     if (frame % 2) {
       for (var x = 0; x < 10; x++) {
@@ -934,6 +939,8 @@ function gameLoop() {
       toGreyRow--;
     }
   } else if (gametype === 4) {
-    init(4);
+    if (!paused) {
+      init(4);
+    }
   }
 }

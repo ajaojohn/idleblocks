@@ -55,7 +55,6 @@ class Machine:
         if self.visibility is Visibility.PLAYING:
             return Effects()
         if self.visibility is Visibility.STEAL_DELAY:
-            self.steal_deadline_ms = now_ms + self.config.steal_focus_delay_ms
             return Effects()
         return self._begin_show(now_ms)
 
@@ -119,6 +118,7 @@ class Machine:
         """Flip the global kill switch. Off hides immediately."""
         self.config.enabled = enabled
         if enabled:
+            self.session_disabled = False
             return Effects()
         self.waiting.clear()
         if self.visibility is Visibility.HIDDEN:

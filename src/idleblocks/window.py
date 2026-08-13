@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -11,6 +12,8 @@ from idleblocks.config import Config, save_config
 from idleblocks.focus import activate_pid, activate_self, frontmost_pid
 from idleblocks.machine import Effects
 from idleblocks.paths import data_dir
+
+log = logging.getLogger("idleblocks.window")
 
 
 class OverlayApi:
@@ -61,6 +64,7 @@ class Overlay:
         self._window: Any = None
         self._restore_pid: int | None = None
         self._started = False
+        self._pending_show = False
 
     def start(self, after_start: Callable[[], None]) -> None:
         """Block on the native GUI loop."""
@@ -85,6 +89,9 @@ class Overlay:
             self._window = created
             self._window.events.loaded += self._on_loaded
             self._window.events.closing += self._on_closing
+            if self._pending_show:
+                self._pending_show = False
+                self._show()
             webview.start(after_start)
 
     def apply(self, effects: Effects) -> None:
@@ -94,26 +101,42 @@ class Overlay:
         if effects.unpause_gravity:
             self._eval("window.__idleblocks && window.__idleblocks.play()")
         if effects.show_and_steal_focus:
-            self._show()
+            if self._window is None:
+                self._pending_show = True
+            else:
+                self._show()
         if effects.hide_and_restore_focus:
+            self._pending_show = False
             self._hide()
 
     def handle_blur(self) -> None:
-        self.apply(self._on_blur())
+        self._on_blur()
 
     def handle_focus(self) -> None:
-        self.apply(self._on_focus())
+        self._on_focus()
 
     def handle_esc(self) -> None:
-        self.apply(self._on_esc())
+        self._on_esc()
 
     def _on_loaded(self) -> None:
         self._eval("window.__idleblocks && window.__idleblocks.startEndless()")
 
     def _on_closing(self) -> bool:
-        self.apply(self._on_close())
-        self._remember_geometry()
+        self._on_close()
         return False
+
+    def window_ready(self) -> bool:
+        return self._window is not None
+
+    def hide_native(self) -> None:
+        """Hide without evaluate_js. Safe on the Cocoa close path."""
+        if self._window is None:
+            return
+        try:
+            self._window.on_top = False
+            self._window.hide()
+        except Exception:
+            log.exception("hide_native failed")
 
     def _show(self) -> None:
         if self._window is None:
@@ -122,6 +145,9 @@ class Overlay:
         self._window.on_top = True
         self._window.show()
         activate_self()
+        if not self._started:
+            self._eval("window.__idleblocks && window.__idleblocks.startEndless()")
+            self._started = True
         self._eval("window.__idleblocks && window.__idleblocks.play()")
 
     def _hide(self) -> None:
@@ -140,7 +166,7 @@ class Overlay:
         try:
             self._window.evaluate_js(script)
         except Exception:
-            return
+            log.exception("evaluate_js failed")
 
     def _remember_geometry(self) -> None:
         if self._window is None:

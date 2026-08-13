@@ -5,14 +5,17 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from idleblocks import __version__
 from idleblocks.config import load_config, save_config
 from idleblocks.hooks import Adapter, parse_hook
 from idleblocks.install import (
+    InvalidHookConfig,
     merge_claude_settings,
     merge_codex_hooks,
     merge_cursor_hooks,
@@ -23,7 +26,7 @@ from idleblocks.install import (
     write_json,
 )
 from idleblocks.ipc import send_command
-from idleblocks.paths import config_path, socket_path
+from idleblocks.paths import config_path, data_dir, pid_path, socket_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,44 +173,63 @@ def _cmd_hook(args: argparse.Namespace) -> int:
     raw = sys.stdin.read()
     adapter: Adapter = args.adapter
     event = parse_hook(adapter, args.event, raw)
-    if event.stdout:
-        sys.stdout.write(event.stdout + "\n")
     if event.action == "ignore":
         return 0
     if event.action == "allow":
-        return _cmd_allow(argparse.Namespace(id=event.conversation_id))
-    if event.action == "deny":
-        return _cmd_deny(argparse.Namespace(id=event.conversation_id))
-    if event.action == "play":
-        return _cmd_play(argparse.Namespace(id=event.conversation_id))
-    if event.action == "pause":
-        return _cmd_pause(argparse.Namespace(id=event.conversation_id))
-    return 0
+        code = _cmd_allow(argparse.Namespace(id=event.conversation_id))
+    elif event.action == "deny":
+        code = _cmd_deny(argparse.Namespace(id=event.conversation_id))
+    elif event.action == "play":
+        code = _cmd_play(argparse.Namespace(id=event.conversation_id))
+    elif event.action == "pause":
+        code = _cmd_pause(argparse.Namespace(id=event.conversation_id))
+    else:
+        return 0
+    if event.stdout and code == 0:
+        sys.stdout.write(event.stdout + "\n")
+    return code
 
 
 def _cmd_install(args: argparse.Namespace) -> int:
     del args
     binary = _binary()
     cursor = Path.home() / ".cursor" / "hooks.json"
-    write_json(cursor, merge_cursor_hooks(read_json(cursor), binary))
     claude = Path.home() / ".claude" / "settings.json"
-    write_json(claude, merge_claude_settings(read_json(claude), binary))
     codex = Path.home() / ".codex" / "hooks.json"
-    write_json(codex, merge_codex_hooks(read_json(codex), binary))
+    try:
+        cursor_data = read_json(cursor)
+        claude_data = read_json(claude)
+        codex_data = read_json(codex)
+    except InvalidHookConfig as exc:
+        print(f"Refusing to install: {exc}", file=sys.stderr)
+        return 1
+    write_json(cursor, merge_cursor_hooks(cursor_data, binary))
+    write_json(claude, merge_claude_settings(claude_data, binary))
+    write_json(codex, merge_codex_hooks(codex_data, binary))
     print(f"Installed hooks using {binary}")
+    if not _ensure_daemon(restart=True):
+        print("Hooks installed, but the overlay daemon did not start.", file=sys.stderr)
+        return 1
     return 0
 
 
 def _cmd_uninstall(args: argparse.Namespace) -> int:
     del args
     binary = _binary()
-    _send({"cmd": "off"}, start=False)
+    _stop_daemon()
     cursor = Path.home() / ".cursor" / "hooks.json"
-    write_json(cursor, strip_cursor_hooks(read_json(cursor), binary))
     claude = Path.home() / ".claude" / "settings.json"
-    write_json(claude, strip_claude_settings(read_json(claude), binary))
     codex = Path.home() / ".codex" / "hooks.json"
-    write_json(codex, strip_codex_hooks(read_json(codex), binary))
+    try:
+        cursor_data = read_json(cursor)
+        claude_data = read_json(claude)
+        codex_data = read_json(codex)
+    except InvalidHookConfig as exc:
+        print(f"Stopped daemon; hook files unchanged: {exc}", file=sys.stderr)
+        return 1
+    write_json(cursor, strip_cursor_hooks(cursor_data, binary))
+    write_json(claude, strip_claude_settings(claude_data, binary))
+    write_json(codex, strip_codex_hooks(codex_data, binary))
     print("Removed Idleblocks hook entries")
     return 0
 
@@ -237,24 +259,104 @@ def _send(payload: dict[str, object], start: bool = True) -> dict[str, object]:
         raise
 
 
-def _ensure_daemon() -> None:
+def _daemon_version() -> str | None:
+    try:
+        reply = send_command(socket_path(), {"cmd": "status"}, timeout=0.4)
+    except OSError:
+        return None
+    found = reply.get("version")
+    return str(found) if found is not None else ""
+
+
+def _kill_group(pid: int, sig: int) -> None:
+    try:
+        cmd = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "command="],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return
+    if "idleblocks" not in cmd:
+        return
+    try:
+        pgid = os.getpgid(pid)
+    except OSError:
+        return
+    if pgid == pid:
+        try:
+            os.killpg(pid, sig)
+            return
+        except OSError:
+            pass
+    try:
+        os.kill(pid, sig)
+    except OSError:
+        return
+
+
+def _stop_daemon() -> None:
     if os.environ.get("IDLEBLOCKS_NO_DAEMON"):
         return
+    pid_file = pid_path()
+    pid: int | None = None
+    if pid_file.exists():
+        try:
+            pid = int(pid_file.read_text().strip())
+        except ValueError:
+            pid = None
+    if pid is not None:
+        _kill_group(pid, signal.SIGTERM)
+    sock = socket_path()
+    if not _wait_until_dead(sock, attempts=20):
+        if pid is not None:
+            _kill_group(pid, signal.SIGKILL)
+        if not _wait_until_dead(sock, attempts=10):
+            return
+    sock.unlink(missing_ok=True)
+    pid_file.unlink(missing_ok=True)
+
+
+def _wait_until_dead(sock: Path, attempts: int) -> bool:
+    for _ in range(attempts):
+        try:
+            send_command(sock, {"cmd": "status"}, timeout=0.1)
+        except TimeoutError:
+            time.sleep(0.1)
+            continue
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _spawn_daemon() -> bool:
     path = socket_path()
-    try:
-        send_command(path, {"cmd": "status"}, timeout=0.4)
-        return
-    except OSError:
-        pass
+    log_file = data_dir() / "daemon.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    handle = log_file.open("a")
     subprocess.Popen(
         [sys.executable, "-m", "idleblocks", "daemon"],
         start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=handle,
+        stderr=handle,
     )
+    handle.close()
     for _ in range(50):
         try:
-            send_command(path, {"cmd": "status"}, timeout=0.2)
-            return
+            reply = send_command(path, {"cmd": "status"}, timeout=0.2)
+            if reply.get("ready"):
+                return True
         except OSError:
             time.sleep(0.1)
+    print("idleblocks: daemon did not start", file=sys.stderr)
+    return False
+
+
+def _ensure_daemon(*, restart: bool = False) -> bool:
+    if os.environ.get("IDLEBLOCKS_NO_DAEMON"):
+        return True
+    if not restart and _daemon_version() == __version__:
+        return True
+    _stop_daemon()
+    return _spawn_daemon()

@@ -46,7 +46,9 @@ Piece.prototype.new = function(index) {
   if (!this.moveValid(0, 0, this.tetro)) {
     gameState = 9;
     msg.innerHTML = 'BLOCK OUT!';
-    menu(3);
+    if (gametype !== 4) {
+      menu(3);
+    }
   }
 };
 Piece.prototype.rotate = function(direction) {

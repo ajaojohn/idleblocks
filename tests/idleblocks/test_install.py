@@ -1,10 +1,19 @@
 """Merge hook entries without clobbering unrelated hooks."""
 
+import json
+from pathlib import Path
+
+import pytest
+
 from idleblocks.install import (
+    InvalidHookConfig,
     merge_claude_settings,
     merge_codex_hooks,
     merge_cursor_hooks,
+    read_json,
+    strip_codex_hooks,
     strip_cursor_hooks,
+    write_json,
 )
 
 COMMAND = "/opt/bin/idleblocks"
@@ -48,9 +57,71 @@ def test_strip_cursor_removes_only_ours() -> None:
     assert "beforeSubmitPrompt" not in stripped["hooks"]
 
 
+def test_strip_cursor_matches_idleblocks_basename() -> None:
+    merged = merge_cursor_hooks({}, "/old/path/idleblocks")
+    stripped = strip_cursor_hooks(merged, "/new/path/idleblocks")
+    assert "beforeSubmitPrompt" not in stripped["hooks"]
+
+
 def test_merge_claude_and_codex() -> None:
     claude = merge_claude_settings({}, COMMAND)
     assert "UserPromptSubmit" in claude["hooks"]
+    inner = claude["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+    assert inner["type"] == "command"
     codex = merge_codex_hooks({}, COMMAND)
-    assert "UserPromptSubmit" in codex
-    assert "PermissionRequest" in codex
+    assert "UserPromptSubmit" in codex["hooks"]
+    hook = codex["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+    assert hook["type"] == "command"
+    assert "hook codex submit" in hook["command"]
+    assert "PermissionRequest" in codex["hooks"]
+
+
+def test_strip_codex_removes_legacy_top_level() -> None:
+    existing = {
+        "UserPromptSubmit": [{"command": f"{COMMAND} hook codex submit"}],
+        "hooks": {},
+    }
+    stripped = strip_codex_hooks(existing, COMMAND)
+    assert "UserPromptSubmit" not in stripped
+
+
+def test_merge_codex_keeps_foreign_root_hooks() -> None:
+    existing = {
+        "UserPromptSubmit": [{"type": "command", "command": "/usr/bin/other-hook"}],
+    }
+    merged = merge_codex_hooks(existing, COMMAND)
+    assert "UserPromptSubmit" not in merged
+    commands = [
+        item["command"]
+        for group in merged["hooks"]["UserPromptSubmit"]
+        for item in group["hooks"]
+    ]
+    assert "/usr/bin/other-hook" in commands
+    assert any("hook codex submit" in item for item in commands)
+
+
+def test_strip_does_not_match_notidleblocks() -> None:
+    existing = {
+        "hooks": {
+            "beforeSubmitPrompt": [
+                {"command": "/opt/bin/notidleblocks hook cursor submit"},
+            ],
+        },
+    }
+    stripped = strip_cursor_hooks(existing, COMMAND)
+    assert stripped["hooks"]["beforeSubmitPrompt"][0]["command"].endswith(
+        "notidleblocks hook cursor submit"
+    )
+
+
+def test_read_json_rejects_corrupt_file(tmp_path: Path) -> None:
+    path = tmp_path / "hooks.json"
+    path.write_text("{")
+    with pytest.raises(InvalidHookConfig):
+        read_json(path)
+
+
+def test_write_json_is_valid(tmp_path: Path) -> None:
+    path = tmp_path / "hooks.json"
+    write_json(path, {"hooks": {}})
+    assert json.loads(path.read_text()) == {"hooks": {}}

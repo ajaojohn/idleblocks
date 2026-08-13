@@ -44,7 +44,9 @@ Stack.prototype.addPiece = function(tetro) {
   if (!valid) {
     gameState = 9;
     msg.innerHTML = 'LOCK OUT!';
-    menu(3);
+    if (gametype !== 4) {
+      menu(3);
+    }
     return;
   }
 

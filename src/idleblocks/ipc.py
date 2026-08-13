@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import socket
@@ -9,6 +10,11 @@ from pathlib import Path
 from typing import Any
 
 BUFFER_SIZE = 65536
+MAX_MESSAGE = 65536
+
+
+class DaemonAlreadyRunning(Exception):
+    """Another daemon is already listening on the socket."""
 
 
 def send_command(path: Path, payload: dict[str, Any], timeout: float = 2.0) -> dict[str, Any]:
@@ -20,6 +26,8 @@ def send_command(path: Path, payload: dict[str, Any], timeout: float = 2.0) -> d
         client.sendall(raw.encode())
         data = b""
         while b"\n" not in data:
+            if len(data) >= MAX_MESSAGE:
+                return {"ok": False, "error": "reply too large"}
             chunk = client.recv(BUFFER_SIZE)
             if not chunk:
                 break
@@ -36,19 +44,46 @@ def bind_server(path: Path) -> socket.socket:
     """Create a listening Unix socket, replacing a stale file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
-        path.unlink()
+        _reclaim_or_raise(path)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(os.fspath(path))
+    try:
+        server.bind(os.fspath(path))
+    except OSError:
+        server.close()
+        raise
     server.listen(16)
     server.settimeout(0.05)
     return server
 
 
-def read_command(conn: socket.socket) -> dict[str, Any] | None:
+def _reclaim_or_raise(path: Path) -> None:
+    try:
+        send_command(path, {"cmd": "status"}, timeout=0.2)
+    except TimeoutError:
+        raise DaemonAlreadyRunning from None
+    except ConnectionRefusedError:
+        path.unlink(missing_ok=True)
+        return
+    except OSError as exc:
+        if exc.errno in {errno.ENOENT, errno.ENOTSOCK, errno.EINVAL, errno.ECONNREFUSED}:
+            path.unlink(missing_ok=True)
+            return
+        raise DaemonAlreadyRunning from exc
+    else:
+        raise DaemonAlreadyRunning
+
+
+def read_command(conn: socket.socket, timeout: float = 2.0) -> dict[str, Any] | None:
     """Read one JSON line from an accepted connection."""
+    conn.settimeout(timeout)
     data = b""
     while b"\n" not in data:
-        chunk = conn.recv(BUFFER_SIZE)
+        if len(data) >= MAX_MESSAGE:
+            return None
+        try:
+            chunk = conn.recv(BUFFER_SIZE)
+        except (TimeoutError, OSError):
+            return None
         if not chunk:
             break
         data += chunk

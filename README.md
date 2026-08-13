@@ -3,18 +3,27 @@
 Idleblocks overlay that plays while a coding agent is working, then pauses and
 hides when you need to respond. Works with Cursor, Claude Code, and Codex.
 
-This is a macOS tool. The game is a patched copy of [simonlc/tetr.js](https://github.com/simonlc/tetr.js) (MIT).
+macOS only. Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
+The game is a patched copy of [simonlc/tetr.js](https://github.com/simonlc/tetr.js) (MIT).
 
 ## Install
+
+`~/.local/bin` must be on your PATH (uv puts the `idleblocks` shim there).
 
 ```bash
 chmod +x install.sh
 ./install.sh
 ```
 
-That puts `idleblocks` on your PATH and merges hook entries into
-`~/.cursor/hooks.json`, `~/.claude/settings.json`, and `~/.codex/hooks.json`.
-Existing hooks are left alone.
+That installs the tool and merges hook entries into `~/.cursor/hooks.json`,
+`~/.claude/settings.json`, and `~/.codex/hooks.json`. Existing valid hooks are
+left alone. If one of those files exists but is not a JSON object, install
+aborts and does not write.
+
+Re-run `./install.sh` after pulling changes; that recycles the daemon.
+The install is editable, so keep this clone on disk. `idleblocks uninstall`
+removes hook entries and stops the daemon. Then `uv tool uninstall idleblocks`
+if you want the shim gone.
 
 ## Use
 
@@ -30,7 +39,7 @@ chat out.
 
 ```
 idleblocks off          # master kill switch
-idleblocks on
+idleblocks on           # re-enable, including after off --session
 idleblocks off --session
 idleblocks set steal-focus-delay 1500
 idleblocks set return-focus-delay 2000

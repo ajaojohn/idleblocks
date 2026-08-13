@@ -84,5 +84,9 @@ def test_ask_pauses_and_post_ask_plays() -> None:
 
 def test_invalid_json_is_ignore() -> None:
     event = parse_hook("cursor", "submit", "not-json")
-    assert event.action == "play"
-    assert event.conversation_id == "cursor:unknown"
+    assert event.action == "ignore"
+
+
+def test_missing_conversation_id_is_ignore() -> None:
+    event = parse_hook("cursor", "submit", json.dumps({"prompt": "hello"}))
+    assert event.action == "ignore"

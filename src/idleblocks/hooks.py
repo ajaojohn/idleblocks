@@ -21,14 +21,15 @@ class HookEvent:
     stdout: str = ""
 
 
-def conversation_key(adapter: Adapter, payload: dict[str, Any]) -> str:
+def conversation_key(adapter: Adapter, payload: dict[str, Any]) -> str | None:
     """Build the identity-refcount key for this hook payload."""
     raw = (
         payload.get("conversation_id")
         or payload.get("session_id")
         or payload.get("thread_id")
-        or "unknown"
     )
+    if raw is None or str(raw).strip() == "":
+        return None
     return f"{adapter}:{raw}"
 
 
@@ -51,10 +52,12 @@ def parse_hook(adapter: Adapter, event: str, raw: str) -> HookEvent:
     try:
         payload = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError:
-        payload = {}
+        return HookEvent(adapter, "ignore", f"{adapter}:invalid")
     if not isinstance(payload, dict):
-        payload = {}
+        return HookEvent(adapter, "ignore", f"{adapter}:invalid")
     conv = conversation_key(adapter, payload)
+    if conv is None:
+        return HookEvent(adapter, "ignore", f"{adapter}:invalid")
     if event == "submit":
         return _parse_submit(adapter, conv, payload)
     if event in {"stop", "permission", "ask"}:

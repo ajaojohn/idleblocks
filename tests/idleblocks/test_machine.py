@@ -147,14 +147,13 @@ def test_pause_unknown_id_is_noop() -> None:
     assert machine.visibility is Visibility.HIDDEN
 
 
-def test_play_during_steal_delay_refreshes_deadline() -> None:
+def test_play_during_steal_delay_is_idempotent() -> None:
     machine = _allowed()
     machine.play("cursor:a", now_ms=0)
     machine.play("cursor:a", now_ms=1000)
     early = machine.tick(now_ms=1500)
-    assert not early.show_and_steal_focus
-    late = machine.tick(now_ms=2500)
-    assert late.show_and_steal_focus
+    assert early.show_and_steal_focus
+    assert machine.visibility is Visibility.PLAYING
 
 
 def test_blur_pauses_gravity_without_hiding() -> None:
@@ -217,6 +216,15 @@ def test_master_off_hides_immediately_and_skips_grace() -> None:
     assert effects.hide_and_restore_focus
     assert machine.visibility is Visibility.HIDDEN
     assert machine.play("cursor:a", now_ms=1).show_and_steal_focus is False
+
+
+def test_master_on_clears_session_disabled() -> None:
+    machine = _allowed()
+    machine.set_session_disabled(True)
+    machine.set_master_enabled(True)
+    assert machine.session_disabled is False
+    machine.play("cursor:a", now_ms=0)
+    assert machine.visibility is Visibility.STEAL_DELAY
 
 
 def test_allow_then_play_starts_delay() -> None:

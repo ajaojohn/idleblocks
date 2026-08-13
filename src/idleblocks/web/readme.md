@@ -16,7 +16,7 @@ Controls are configurable
 ## mechanics and features
 
 - falling-block / stacker rules compliant
-  - Random generator, first bag never spawns Z, S, or O piece first.
+  - Random generator (7-bag). First piece can be any of the seven.
   - SRS
   - Hold
   - Piece preview

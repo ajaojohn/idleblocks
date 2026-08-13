@@ -1,4 +1,4 @@
-var version = '0.1.8';
+var version = '0.2.0';
 var setLoop;
 var arrowReleased = true;
 var arrowDelay = 0;
