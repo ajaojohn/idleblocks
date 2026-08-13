@@ -22,3 +22,13 @@ def test_guideline_binds_and_endless_hides_menu() -> None:
     assert "[3, 4, 6]" not in preview
     piece = (files("idleblocks") / "web" / "piece.js").read_text()
     assert "if (gametype !== 4) {\n      menu(3);" in piece
+
+
+def test_arr_walks_at_sixty_hz() -> None:
+    game = (files("idleblocks") / "web" / "game.js").read_text()
+    assert "  ARR: 1,\n" in game
+    assert "now - lastTickTime < 1000 / 60" in game
+    menu = (files("idleblocks") / "web" / "menu.js").read_text()
+    assert "if (settings.ARR === 0) {\n    settings.ARR = 1;" in menu
+    bridge = (files("idleblocks") / "web" / "bridge.js").read_text()
+    assert "if (settings.ARR === 0) {\n      settings.ARR = 1;" in bridge

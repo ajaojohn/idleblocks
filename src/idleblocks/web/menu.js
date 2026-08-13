@@ -225,6 +225,9 @@ function loadLocalData() {
   if (localStorage['settings']) {
     settings = JSON.parse(localStorage.getItem('settings'));
   }
+  if (settings.ARR === 0) {
+    settings.ARR = 1;
+  }
 }
 
 loadLocalData();

@@ -56,6 +56,10 @@ window.__idleblocks = {
         }
       });
     }
+    // ARR 0 is tetr.js wall-snap; idleblocks walks instead.
+    if (settings.ARR === 0) {
+      settings.ARR = 1;
+    }
   },
 };
 
