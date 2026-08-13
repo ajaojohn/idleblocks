@@ -182,7 +182,7 @@ var gravityArr = (function() {
 
 var settings = {
   DAS: 8,
-  ARR: 0,
+  ARR: 1,
   Gravity: 0,
   'Soft Drop': 31,
   'Lock Delay': 30,
@@ -866,8 +866,15 @@ function update() {
   }
 }
 
+var lastTickTime = 0;
+
 function gameLoop() {
   requestAnimFrame(gameLoop);
+  var now = Date.now();
+  if (now - lastTickTime < 1000 / 60 - 0.5) {
+    return;
+  }
+  lastTickTime = now;
 
   //TODO check to see how pause works in replays.
   frame++;
